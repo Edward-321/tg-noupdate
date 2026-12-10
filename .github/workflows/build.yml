@@ -12,37 +12,56 @@ permissions:
 
 jobs:
   build:
-    # 用 Linux + cctools-port(theos 工具链) 交叉编译 iOS arm64 dylib
-    # 不依赖 macOS runner（免费账户的 macOS 额度常为 0，会被秒取消）
+    # Linux + Swift toolchain（自带 iOS SDK 与交叉 clang），不依赖 macOS runner
     runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/theos/theos:latest
-      options: --user root
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install cross toolchain (iOS SDK)
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang libobjc-13-dev 2>/dev/null || sudo apt-get install -y -qq clang
+          # 下载 iOS SDK（theos 提供的开源 iPhoneOS SDK）
+          sudo mkdir -p /opt/sdk
+          cd /opt/sdk
+          sudo curl -sL -o ios-sdk.tar.gz https://github.com/theos/sdks/archive/master.tar.gz
+          sudo tar xf ios-sdk.tar.gz
+          ls -d /opt/sdk/sdks-master/iPhoneOS*.sdk | tail -3
+
       - name: Compile (arm64 iOS dylib)
         run: |
           set -eux
-          export THEOS=/opt/theos
-          xcrun=$(command -v clang || true)
-          echo "theos=$THEOS"
-          ls "$THEOS" || true
-          # theos 镜像自带 iOS SDK 与 cctools
+          SDK=$(ls -d /opt/sdk/sdks-master/iPhoneOS*.sdk | sort -V | tail -1)
+          echo "using SDK: $SDK"
           clang -arch arm64 \
-            -isysroot "$(ls -d $THEOS/sdks/iPhoneOS*.sdk | tail -1)" \
+            -isysroot "$SDK" \
             -dynamiclib -fobjc-arc \
             -framework Foundation -framework UIKit \
             -install_name "@rpath/TGNoUpdate.dylib" \
             -miphoneos-version-min=14.0 \
+            -Wno-everything \
             Tweak/TGNoUpdate.m -o TGNoUpdate.dylib
-          ldid -S TGNoUpdate.dylib || true
           file TGNoUpdate.dylib
           ls -la TGNoUpdate.dylib
 
-      - name: Upload dylib
+      - name: Sign (ldid)
+        run: |
+          set -eux
+          sudo apt-get install -y -qq cmake make libssl-dev 2>/dev/null || true
+          # ldid 可选：TrollFools 会自行重签，这里失败不阻断
+          if command -v ldid >/dev/null; then ldid -S TGNoUpdate.dylib; fi
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: TGNoUpdate.dylib
           path: TGNoUpdate.dylib
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "TGNoUpdate" --notes "自动编译产物"
+          gh release upload latest TGNoUpdate.dylib --clobber
