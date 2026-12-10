@@ -1,0 +1,28 @@
+name: Build TGNoUpdate.dylib
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile (arm64, iPhoneOS SDK)
+        run: |
+          xcrun -sdk iphoneos clang -arch arm64 -dynamiclib -fobjc-arc \
+            -framework Foundation -framework UIKit \
+            -install_name "@rpath/TGNoUpdate.dylib" \
+            -miphoneos-version-min=14.0 \
+            Tweak/TGNoUpdate.m -o TGNoUpdate.dylib
+          codesign --force --sign - TGNoUpdate.dylib
+          file TGNoUpdate.dylib
+
+      - name: Upload dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TGNoUpdate.dylib
+          path: TGNoUpdate.dylib
