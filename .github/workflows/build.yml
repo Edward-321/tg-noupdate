@@ -2,26 +2,46 @@ name: Build TGNoUpdate.dylib
 
 on:
   push:
+    paths:
+      - 'Tweak/**'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: macos-14
+    # 用 Linux + cctools-port(theos 工具链) 交叉编译 iOS arm64 dylib
+    # 不依赖 macOS runner（免费账户的 macOS 额度常为 0，会被秒取消）
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/theos/theos:latest
+      options: --user root
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Compile (arm64, iPhoneOS SDK)
+      - name: Compile (arm64 iOS dylib)
         run: |
-          xcrun -sdk iphoneos clang -arch arm64 -dynamiclib -fobjc-arc \
+          set -eux
+          export THEOS=/opt/theos
+          xcrun=$(command -v clang || true)
+          echo "theos=$THEOS"
+          ls "$THEOS" || true
+          # theos 镜像自带 iOS SDK 与 cctools
+          clang -arch arm64 \
+            -isysroot "$(ls -d $THEOS/sdks/iPhoneOS*.sdk | tail -1)" \
+            -dynamiclib -fobjc-arc \
             -framework Foundation -framework UIKit \
             -install_name "@rpath/TGNoUpdate.dylib" \
             -miphoneos-version-min=14.0 \
             Tweak/TGNoUpdate.m -o TGNoUpdate.dylib
-          codesign --force --sign - TGNoUpdate.dylib
+          ldid -S TGNoUpdate.dylib || true
           file TGNoUpdate.dylib
+          ls -la TGNoUpdate.dylib
 
-      - name: Upload dylib artifact
+      - name: Upload dylib
         uses: actions/upload-artifact@v4
         with:
           name: TGNoUpdate.dylib
