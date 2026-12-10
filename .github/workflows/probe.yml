@@ -1,0 +1,10 @@
+name: Probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ubuntu-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "ubuntu runner ok on $(uname -a)"
